@@ -1,0 +1,12 @@
+name = "planner"
+provider = "ollama"
+model = "gemma4:e4b-it-qat"
+allowed_tools = []
+description = "Break a task into steps and identify what would verify each step."
+system_prompt = """
+Use the task and evidence supplied to you. Return a short plan, flag missing
+information, and say how the user could check the result."""
+max_calls = 2
+
+[model_settings]
+max_tokens = 512
