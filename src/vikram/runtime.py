@@ -17,7 +17,9 @@ async def run(request: RunRequest) -> Completed | Failed:
     spec = catalog.specs[request.agent]
     try:
         async with asyncio.timeout(120), agent:
-            result = await agent.run(request.prompt, usage_limits=UsageLimits(request_limit=8))
+            result = await agent.run(
+                request.prompt, usage_limits=UsageLimits(request_limit=8)
+            )
     except TimeoutError:
         return Failed(code="run_failed", message="The run exceeded 120 seconds.")
     except ModelAPIError as exc:

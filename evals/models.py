@@ -33,5 +33,7 @@ async def answer(prompt: str, *, model: Model) -> str:
         model, [ModelRequest.user_text_prompt(prompt)], model_settings=SETTINGS
     )
     if response.state != "complete" or response.finish_reason in {"length", "error"}:
-        raise RuntimeError(f"Incomplete model response ({response.state}, {response.finish_reason})")
+        raise RuntimeError(
+            f"Incomplete model response ({response.state}, {response.finish_reason})"
+        )
     return (response.text or "").strip()

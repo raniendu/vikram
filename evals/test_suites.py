@@ -27,17 +27,28 @@ class EvaluationTests(unittest.TestCase):
         output = io.StringIO()
         with (
             override_allow_model_requests(False),
-            patch("vikram.providers.model_for", side_effect=lambda provider, tag: factory(tag)) as make_model,
+            patch(
+                "vikram.providers.model_for",
+                side_effect=lambda provider, tag: factory(tag),
+            ) as make_model,
             patch("sys.argv", ["evals", *args]),
             redirect_stdout(output),
         ):
             status = main()
-        return status, [json.loads(line) for line in output.getvalue().splitlines()], make_model
+        return (
+            status,
+            [json.loads(line) for line in output.getvalue().splitlines()],
+            make_model,
+        )
 
     def test_harnesses_share_model_and_grade_actual_handoff(self):
         def respond(messages, info):
             part = messages[-1].parts[-1]
-            if info.function_tools and not isinstance(part, ToolReturnPart) and "picnic" in part.content:
+            if (
+                info.function_tools
+                and not isinstance(part, ToolReturnPart)
+                and "picnic" in part.content
+            ):
                 args = {"agent_name": "planner", "task": "Plan a picnic."}
                 return ModelResponse(parts=[ToolCallPart("delegate_task", args)])
             return ModelResponse(parts=[TextPart("The planner helped.")])
@@ -46,13 +57,20 @@ class EvaluationTests(unittest.TestCase):
             ["harness", "--agents", "vikram", "planner"],
             lambda name: FunctionModel(respond, model_name=name),
         )
-        self.assertEqual({c.args for c in make_model.call_args_list}, {("ollama", "gemma4:e4b-it-qat")})
+        self.assertEqual(
+            {c.args for c in make_model.call_args_list},
+            {("ollama", "gemma4:e4b-it-qat")},
+        )
         self.assertEqual(team["experiment_metadata"]["model"], "gemma4:e4b-it-qat")
         self.assertEqual(status, 1)
-        team_case = next(c for c in team["cases"] if c["name"] == "explicit-planner-handoff")
+        team_case = next(
+            c for c in team["cases"] if c["name"] == "explicit-planner-handoff"
+        )
         self.assertEqual(team_case["metrics"]["model_requests"], 3)
         self.assertTrue(team_case["assertions"]["EqualsExpected"]["value"])
-        standalone_case = next(c for c in standalone["cases"] if c["name"] == team_case["name"])
+        standalone_case = next(
+            c for c in standalone["cases"] if c["name"] == team_case["name"]
+        )
         self.assertFalse(standalone_case["assertions"]["EqualsExpected"]["value"])
 
     def test_models_receive_matched_requests_and_incomplete_runs_are_unscored(self):
@@ -63,8 +81,12 @@ class EvaluationTests(unittest.TestCase):
                 prompt = messages[0].parts[0].content
                 seen[name].append((prompt, info.model_settings, info.function_tools))
                 if name == "second" and "BZ-42" in prompt:
-                    return ModelResponse(parts=[TextPart("BZ-")], finish_reason="length")
-                return ModelResponse(parts=[TextPart("BZ-42" if "BZ-42" in prompt else "18")])
+                    return ModelResponse(
+                        parts=[TextPart("BZ-")], finish_reason="length"
+                    )
+                return ModelResponse(
+                    parts=[TextPart("BZ-42" if "BZ-42" in prompt else "18")]
+                )
 
             return FunctionModel(respond, model_name=name)
 
@@ -75,7 +97,9 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(seen["first"], seen["second"])
         self.assertTrue(all(tools == [] for _, _, tools in seen["first"]))
         self.assertEqual(len(first["cases"]), 4)
-        self.assertTrue(all(c["assertions"]["EqualsExpected"]["value"] for c in first["cases"]))
+        self.assertTrue(
+            all(c["assertions"]["EqualsExpected"]["value"] for c in first["cases"])
+        )
         self.assertEqual(len(second["cases"]), 2)
         self.assertEqual(len(second["failures"]), 2)
 
@@ -83,16 +107,27 @@ class EvaluationTests(unittest.TestCase):
         def unexpected_request(messages, info):
             self.fail("The mismatched comparison reached inference")
 
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, VIKRAM_AGENTS_DIR=directory):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, VIKRAM_AGENTS_DIR=directory),
+        ):
             for name, tag, delegates in (
-                ("vikram", "a", ["planner"]), ("planner", "a", ["editor"]), ("editor", "b", []),
+                ("vikram", "a", ["planner"]),
+                ("planner", "a", ["editor"]),
+                ("editor", "b", []),
             ):
                 (Path(directory) / f"{name}.toml").write_text(
                     f'name="{name}"\ndescription="Test"\nsystem_prompt="Test."\n'
                     f'provider="ollama"\nmodel="{tag}"\ndelegates={json.dumps(delegates)}'
                 )
-            with self.assertRaises(SystemExit) as rejected, redirect_stderr(io.StringIO()) as errors:
-                self.compare(["harness"], lambda tag: FunctionModel(unexpected_request, model_name=tag))
+            with (
+                self.assertRaises(SystemExit) as rejected,
+                redirect_stderr(io.StringIO()) as errors,
+            ):
+                self.compare(
+                    ["harness"],
+                    lambda tag: FunctionModel(unexpected_request, model_name=tag),
+                )
             self.assertEqual(rejected.exception.code, 2)
             self.assertIn("editor", errors.getvalue())
             self.assertIn("ollama:b", errors.getvalue())
@@ -102,6 +137,7 @@ class EvaluationTests(unittest.TestCase):
 
             get_catalog.cache_clear()
             _, (report,), _ = self.compare(
-                ["harness", "--agents", "editor"], lambda tag: FunctionModel(answer, model_name=tag)
+                ["harness", "--agents", "editor"],
+                lambda tag: FunctionModel(answer, model_name=tag),
             )
             self.assertEqual(report["experiment_metadata"]["model"], "b")

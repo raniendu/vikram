@@ -8,10 +8,11 @@ dependencies = [
     "pydantic>=2.12,<3",
     "pydantic-ai-harness>=0.77,<0.78",
     "pydantic-ai-slim[openai]>=2,<3",
+    "typer>=0.29,<0.30",
 ]
 
 [project.scripts]
-vikram = "vikram.cli:main"
+vikram = "vikram.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.12.17,<0.13.0"]
@@ -24,3 +25,9 @@ source-include = ["docs/*.md", "tests/*.py", "evals/*.py", "evals/README.md", "u
 evals = [
     "pydantic-evals>=2.77,<2.78",
 ]
+
+[tool.black]
+target-version = ["py312"]
+
+[tool.isort]
+profile = "black"

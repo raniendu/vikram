@@ -31,7 +31,7 @@ uv run --locked vikram run "Ask the planner for a two-step picnic plan, then sum
 uv run --locked vikram run --agent planner "Plan a picnic for four."
 ```
 
-The first request goes to Vikram, who can call the planner and use its answer. The second goes straight to the planner. Each request starts fresh, so include any context you want the agent to use. A successful command prints the answer to stdout and exits with 0.
+The first request goes to Vikram, who can call the planner and use its answer. The second goes straight to the planner. Each request starts fresh, so include any context you want the agent to use. A successful command prints the answer to stdout and exits with 0. Run `uv run --locked vikram run --help` to see the available options without starting Ollama.
 
 ## Use your own agent specs
 

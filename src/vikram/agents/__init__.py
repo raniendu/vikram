@@ -39,7 +39,9 @@ class AgentSpec(BaseModel):
     description: str = Field(pattern=r"\S")
     system_prompt: str = Field(pattern=r"\S")
     provider: providers.ProviderName = Field(frozen=True)
-    model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(frozen=True)
+    model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = (
+        Field(frozen=True)
+    )
     allowed_tools: list[str] | None = None
     delegates: list[str] | None = None
     model_settings: GenerationSettings = Field(default_factory=GenerationSettings)
@@ -63,7 +65,9 @@ class AgentSpec(BaseModel):
             tools = [DELEGATE_TOOL] if targets else []
         if DELEGATE_TOOL not in tools:
             if self.delegates:
-                raise AgentSpecError(f"Named delegates require {DELEGATE_TOOL!r} in allowed_tools in {origin}")
+                raise AgentSpecError(
+                    f"Named delegates require {DELEGATE_TOOL!r} in allowed_tools in {origin}"
+                )
             targets = []
         if not targets:
             tools = [tool for tool in tools if tool != DELEGATE_TOOL]
@@ -78,7 +82,11 @@ class AgentSpec(BaseModel):
             system_prompt=self.system_prompt,
             model_settings=ModelSettings(**self.model_settings),
             tools=[FUNCTION_TOOLS[name] for name in names if name != DELEGATE_TOOL],
-            capabilities=[SubAgents(agents=delegates)] if DELEGATE_TOOL in names and delegates else [],
+            capabilities=(
+                [SubAgents(agents=delegates)]
+                if DELEGATE_TOOL in names and delegates
+                else []
+            ),
         )
 
 
@@ -112,20 +120,27 @@ def _compose(specs: dict[str, AgentSpec], origins: dict[str, Path]) -> AgentCata
         build_order = list(TopologicalSorter(routes).static_order())
     except CycleError as exc:
         cycle = list(reversed(exc.args[1]))
-        raise AgentSpecError(f"Delegation cycle in {origins[cycle[0]]}: {' -> '.join(cycle)}") from exc
+        raise AgentSpecError(
+            f"Delegation cycle in {origins[cycle[0]]}: {' -> '.join(cycle)}"
+        ) from exc
 
     built: dict[str, Agent] = {}
     for name in build_order:
         delegates = [
-            SubAgent(built[target], max_calls=specs[target].max_calls) for target in routes[name]
+            SubAgent(built[target], max_calls=specs[target].max_calls)
+            for target in routes[name]
         ]
         built[name] = resolved[name].build(delegates)
-    return AgentCatalog(resolved, {name: built[name] for name in [DEFAULT_AGENT, *specialists]})
+    return AgentCatalog(
+        resolved, {name: built[name] for name in [DEFAULT_AGENT, *specialists]}
+    )
 
 
 @cache
 def get_catalog() -> AgentCatalog:
-    directory = Path(os.environ.get("VIKRAM_AGENTS_DIR") or Path(__file__).with_name("specs"))
+    directory = Path(
+        os.environ.get("VIKRAM_AGENTS_DIR") or Path(__file__).with_name("specs")
+    )
     specs: dict[str, AgentSpec] = {}
     origins: dict[str, Path] = {}
     try:
@@ -140,7 +155,9 @@ def get_catalog() -> AgentCatalog:
                     f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
                     for error in exc.errors(include_input=False, include_url=False)
                 ]
-                raise AgentSpecError(f"Invalid agent spec {path}\n  " + "\n  ".join(issues)) from exc
+                raise AgentSpecError(
+                    f"Invalid agent spec {path}\n  " + "\n  ".join(issues)
+                ) from exc
             except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
                 raise AgentSpecError(f"Invalid agent spec {path}: {exc}") from exc
             if spec.name in origins:

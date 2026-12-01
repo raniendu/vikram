@@ -10,6 +10,21 @@ uv run --locked vikram agents
 uv run --locked --group evals python -m evals list
 ```
 
+Install the Git hooks once per checkout. If `pre-commit` is already installed, skip the `uv tool install` step.
+
+```sh
+uv tool install pre-commit
+pre-commit install
+pre-commit run --all-files
+```
+
+The hooks run isort and Black on staged Python files and show diffs without modifying files. To apply the formatting across the project, run the pinned versions in this order, then stage the changes and rerun the checks:
+
+```sh
+uvx isort@8.0.1 src tests evals
+uvx black@26.3.1 src tests evals
+```
+
 ## Add a specialist
 
 1. Copy the [planner spec](../src/vikram/agents/specs/planner.toml) to a new `.toml` file in the same directory. Give it a unique `name`, a description the coordinator can use to choose it, and a `system_prompt`.

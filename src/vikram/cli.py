@@ -1,14 +1,40 @@
-import argparse
 import asyncio
 import sys
+from typing import Annotated
 
 import pydantic_ai
+import typer
 from pydantic import ValidationError
 
 from . import DEFAULT_AGENT
-from .agents import AgentSpecError, get_catalog
+from .agents import AgentCatalog, AgentSpecError, get_catalog
 from .protocol import Failed, RunRequest
 from .runtime import run
+
+app = typer.Typer(
+    help="Run Vikram's agent team.",
+    no_args_is_help=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
+    rich_markup_mode=None,
+)
+
+
+def _load_catalog() -> AgentCatalog:
+    pydantic_ai.BANNER_ENABLED = False
+    try:
+        return get_catalog()
+    except AgentSpecError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+
+def _require_agent(catalog: AgentCatalog, name: str, param_hint: str) -> None:
+    if name not in catalog.agents:
+        available = ", ".join(catalog.agents)
+        raise typer.BadParameter(
+            f"Unknown agent {name!r}. Available agents: {available}.",
+            param_hint=param_hint,
+        )
 
 
 def invalid_request(error: ValidationError) -> Failed:
@@ -17,7 +43,46 @@ def invalid_request(error: ValidationError) -> Failed:
     return Failed(code="invalid_request", message=f"{field}: {issue['msg']}")
 
 
-def stdio() -> int:
+@app.command(help="List agents or inspect one agent's configuration.")
+def agents(
+    name: Annotated[
+        str | None, typer.Argument(help="Show the resolved spec as JSON.")
+    ] = None,
+) -> None:
+    catalog = _load_catalog()
+    if name is not None:
+        _require_agent(catalog, name, "NAME")
+        print(catalog.specs[name].model_dump_json(indent=2))
+        return
+    for agent_name, agent in catalog.agents.items():
+        label = " (default)" if agent_name == DEFAULT_AGENT else ""
+        print(f"{agent_name}{label}  {agent.description}")
+
+
+@app.command("run", help="Send one request.")
+def run_prompt(
+    prompt: Annotated[str, typer.Argument(help="The request to send.")],
+    agent: Annotated[
+        str, typer.Option("--agent", help="Agent name (see 'vikram agents').")
+    ] = DEFAULT_AGENT,
+) -> None:
+    _require_agent(_load_catalog(), agent, "--agent")
+    try:
+        request = RunRequest(version="1", agent=agent, prompt=prompt)
+    except ValidationError as exc:
+        raise typer.BadParameter(
+            invalid_request(exc).message, param_hint="PROMPT"
+        ) from exc
+    reply = asyncio.run(run(request))
+    if isinstance(reply, Failed):
+        typer.echo(reply.message, err=True)
+        raise typer.Exit(1)
+    print(reply.output)
+
+
+@app.command(help="Read versioned JSON lines from stdin.")
+def stdio() -> None:
+    _load_catalog()
     with asyncio.Runner() as runner:
         for line in sys.stdin.buffer:
             try:
@@ -28,46 +93,3 @@ def stdio() -> int:
                 reply = runner.run(run(request))
             sys.stdout.buffer.write(reply.model_dump_json().encode("utf-8") + b"\n")
             sys.stdout.buffer.flush()
-    return 0
-
-
-def main() -> int:
-    pydantic_ai.BANNER_ENABLED = False
-    parser = argparse.ArgumentParser(prog="vikram", description="Run Vikram's agent team.")
-    try:
-        catalog = get_catalog()
-    except AgentSpecError as exc:
-        parser.error(str(exc))
-    commands = parser.add_subparsers(dest="command", required=True)
-    listing = commands.add_parser("agents", help="List agents or inspect one agent's configuration")
-    listing.add_argument("name", nargs="?", choices=catalog.agents, help="Show the resolved spec as JSON")
-    single = commands.add_parser("run", help="Send one request")
-    single.add_argument("prompt")
-    single.add_argument("--agent", choices=catalog.agents, default=DEFAULT_AGENT)
-    commands.add_parser("stdio", help="Read versioned JSON lines from stdin")
-    args = parser.parse_args()
-
-    if args.command == "agents":
-        if args.name is not None:
-            print(catalog.specs[args.name].model_dump_json(indent=2))
-            return 0
-        for name, agent in catalog.agents.items():
-            label = " (default)" if name == DEFAULT_AGENT else ""
-            print(f"{name}{label}  {agent.description}")
-        return 0
-
-    try:
-        if args.command == "stdio":
-            return stdio()
-        try:
-            request = RunRequest(version="1", agent=args.agent, prompt=args.prompt)
-        except ValidationError as exc:
-            parser.error(invalid_request(exc).message)
-        reply = asyncio.run(run(request))
-    except KeyboardInterrupt:
-        return 130
-    if isinstance(reply, Failed):
-        print(reply.message, file=sys.stderr)
-        return 1
-    print(reply.output)
-    return 0

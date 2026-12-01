@@ -34,7 +34,9 @@ async def compare(args: argparse.Namespace) -> int:
         "judge": "EqualsExpected",
         "thinking": "provider default",
         "suite_sha256": fingerprint([ROOT / "evals" / f"{args.track}.py"]),
-        "code_sha256": fingerprint([Path(__file__).resolve(), *(ROOT / "src/vikram").rglob("*.py")]),
+        "code_sha256": fingerprint(
+            [Path(__file__).resolve(), *(ROOT / "src/vikram").rglob("*.py")]
+        ),
         "lock_sha256": fingerprint([ROOT / "uv.lock"]),
     }
     if args.track == "harness":
@@ -44,13 +46,25 @@ async def compare(args: argparse.Namespace) -> int:
             json.dumps(definitions, sort_keys=True).encode()
         ).hexdigest()
         candidates = [
-            (agent, specs[agent].provider, specs[agent].model, partial(harness.observe, agent=agent))
+            (
+                agent,
+                specs[agent].provider,
+                specs[agent].model,
+                partial(harness.observe, agent=agent),
+            )
             for agent in args.agents
         ]
-        return await compare_suite(harness.suite, candidates, controls, repeat=args.repeat)
+        return await compare_suite(
+            harness.suite, candidates, controls, repeat=args.repeat
+        )
 
     candidates = [
-        ("direct", "ollama", tag, partial(models.answer, model=providers.model_for("ollama", tag)))
+        (
+            "direct",
+            "ollama",
+            tag,
+            partial(models.answer, model=providers.model_for("ollama", tag)),
+        )
         for tag in args.models
     ]
     return await compare_suite(models.suite, candidates, controls, repeat=args.repeat)
@@ -77,7 +91,8 @@ async def compare_suite[OutputT](
         )
         print(adapter.dump_json(report).decode(), flush=True)
         if report.failures or any(
-            case.evaluator_failures or any(not a.value for a in case.assertions.values())
+            case.evaluator_failures
+            or any(not a.value for a in case.assertions.values())
             for case in report.cases
         ):
             exit_code = 1
@@ -85,15 +100,25 @@ async def compare_suite[OutputT](
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Compare Vikram harnesses or models on matched cases.")
+    parser = argparse.ArgumentParser(
+        description="Compare Vikram harnesses or models on matched cases."
+    )
     commands = parser.add_subparsers(dest="track", required=True)
     commands.add_parser("list", help="List the suites and their cases offline")
-    harness_cmd = commands.add_parser("harness", help="Compare agents with matching spec bindings")
-    harness_cmd.add_argument("--agents", nargs="+", metavar="NAME", default=[DEFAULT_AGENT])
-    model_cmd = commands.add_parser("models", help="Hold the direct model request fixed")
+    harness_cmd = commands.add_parser(
+        "harness", help="Compare agents with matching spec bindings"
+    )
+    harness_cmd.add_argument(
+        "--agents", nargs="+", metavar="NAME", default=[DEFAULT_AGENT]
+    )
+    model_cmd = commands.add_parser(
+        "models", help="Hold the direct model request fixed"
+    )
     model_cmd.add_argument("--models", nargs="+", required=True, metavar="TAG")
     for command in (harness_cmd, model_cmd):
-        command.add_argument("--repeat", type=int, default=1, help="Independent attempts per case")
+        command.add_argument(
+            "--repeat", type=int, default=1, help="Independent attempts per case"
+        )
     args = parser.parse_args()
     if args.track == "list":
         for suite in (harness.suite, models.suite):
@@ -110,7 +135,9 @@ def main() -> int:
             parser.error(str(exc))
         for name in args.agents:
             if name not in catalog.agents:
-                parser.error(f"Unknown agent {name!r}. Available agents: {', '.join(catalog.agents)}")
+                parser.error(
+                    f"Unknown agent {name!r}. Available agents: {', '.join(catalog.agents)}"
+                )
         try:
             harness.check_bindings(catalog, args.agents)
         except ValueError as exc:
