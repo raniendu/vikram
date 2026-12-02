@@ -4,7 +4,7 @@ Run these repository tools from the project root. The optional `evals` dependenc
 
 | Suite | What varies | What stays fixed | Starter cases |
 | --- | --- | --- | --- |
-| Harness | Registered agent configuration, or harness code across revisions | One model tag, cases, expected tool outcomes and grader | An explicit planner handoff and a direct answer |
+| Harness | Registered agent configuration, or harness code across revisions | One model tag, cases, expected tool outcomes and grader | An explicit coder handoff and a direct answer |
 | Models | Model tag | Request text, single-call adapter, generation settings, cases and grader | Extract an order ID and choose a value satisfying two constraints |
 
 ## Inspect or validate offline
@@ -18,14 +18,14 @@ The tests use in-process models and disable live model requests. They check that
 
 ## Run a harness comparison
 
-Choose agents whose specs bind them to the same provider and model.
+The bundled agents use different models. To compare their routing under a common model, copy the bundled specs to an `eval-agent-specs` directory and set both `model` fields to the same installed, tool-capable Ollama tag. Set `skills = false` in the copies for a routing-only comparison that does not depend on the skills installed on your machine. Keep the production specs unchanged.
 
 ```sh
-uv run --locked --group evals python -m evals harness \
-  --agents vikram planner > harness.jsonl
+VIKRAM_AGENTS_DIR="$PWD/eval-agent-specs" uv run --locked --group evals python -m evals harness \
+  --agents vikram coder > harness.jsonl
 ```
 
-Before inference, the runner checks the selected agents and their transitive delegates for a common provider and model tag. When bindings differ, it names the mismatch. To compare those harnesses under a common model, use a separate set of eval specs with matching bindings. The bundled planner is a control with no delegation tool, so its explicit-handoff case should fail. The grader compares the entry agent's ordered tool returns, target agents and outcomes against the expected route. The final reply and total model request count are also recorded.
+Before inference, the runner checks the selected agents and their transitive delegates for a common provider and model tag. When bindings differ, it names the mismatch. The coder has no delegation tool, so as a standalone control it should fail the explicit-handoff case. The grader compares the entry agent's ordered tool returns, target agents and outcomes against the expected route. The final reply and total model request count are also recorded.
 
 To compare revisions of Vikram, run the same command with `--agents vikram` in each checkout and save each report under a distinct name. Match the model artifact, provider settings, suite fingerprint and dependency lock before attributing a difference to a harness change.
 

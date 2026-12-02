@@ -27,9 +27,9 @@ uvx black@26.3.1 src tests evals
 
 ## Add a specialist
 
-1. Copy the [planner spec](../src/vikram/agents/specs/planner.toml) to a new `.toml` file in the same directory. Give it a unique `name`, a description the coordinator can use to choose it, and a `system_prompt`.
+1. Copy the [coder spec](../src/vikram/agents/specs/coder.toml) to a new `.toml` file in the same directory. Give it a unique `name`, a description the coordinator can use to choose it, and a `system_prompt`.
 2. Set the top-level `provider` and `model` explicitly. Today the provider must be `ollama`. Put generation settings such as `max_tokens` under `[model_settings]`. Each agent uses its declared model both as an entry point and as a delegate.
-3. Choose the agent's tools. `allowed_tools = []` creates a specialist that only answers. To let it call the planner, set both `allowed_tools = ["delegate_task"]` and `delegates = ["planner"]` **above** the model settings table. Delegation routes must be acyclic.
+3. Choose the agent's tools. `allowed_tools = []` grants no registered function tools or delegation. The separate `skills` setting controls access to the skill libraries. To let it call the coder, set both `allowed_tools = ["delegate_task"]` and `delegates = ["coder"]` **above** the model settings table. Delegation routes must be acyclic.
 4. Start a new CLI process and run `uv run --locked vikram agents`. Inspect both the new name and `vikram` with `uv run --locked vikram agents NAME`. The bundled coordinator automatically gains a route to each discovered specialist.
 
 For an isolated experiment, set `VIKRAM_AGENTS_DIR` to a complete copy of the team's specs. The README includes a complete editor example. [Example spec](../README.md#add-an-agent) · [All fields and discovery rules](architecture.md#agent-specifications)

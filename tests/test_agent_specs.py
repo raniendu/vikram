@@ -28,7 +28,14 @@ class AgentDiscoveryTests(unittest.TestCase):
         self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         bundled = Path(agents.__file__).with_name("specs")
         shutil.copy(bundled / "vikram.toml", self.directory)
-        self.enterContext(patch.dict(os.environ, VIKRAM_AGENTS_DIR=str(self.directory)))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                HOME=str(self.directory),
+                XDG_DATA_HOME=str(self.directory),
+                VIKRAM_AGENTS_DIR=str(self.directory),
+            )
+        )
         self.enterContext(override_allow_model_requests(False))
         agents.get_catalog.cache_clear()
         self.addCleanup(agents.get_catalog.cache_clear)
@@ -45,9 +52,9 @@ class AgentDiscoveryTests(unittest.TestCase):
         def respond(tag, messages, info):
             tools = [tool.name for tool in info.function_tools]
             if "delegate_task" in tools:
-                self.assertEqual(tag, "gemma4:e4b-it-qat")
+                self.assertEqual(tag, "gemma4:26b-a4b-it-qat")
                 self.assertEqual(tools, ["delegate_task"])
-                self.assertEqual(info.model_settings["max_tokens"], 1024)
+                self.assertNotIn("max_tokens", info.model_settings or {})
                 for part in messages[-1].parts:
                     if isinstance(part, ToolReturnPart):
                         assert isinstance(part.content, str)
@@ -219,7 +226,7 @@ class AgentDiscoveryTests(unittest.TestCase):
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(result.stderr, "")
         replies = [json.loads(line) for line in result.stdout_bytes.splitlines()]
-        expected = ["gemma4:e4b-it-qat", "editing-model"]
+        expected = ["gemma4:26b-a4b-it-qat", "editing-model"]
         self.assertEqual([r["output"] for r in replies[:2]], expected)
         self.assertEqual([r["model"] for r in replies[:2]], expected)
         self.assertEqual([r["provider"] for r in replies[:2]], ["ollama", "ollama"])

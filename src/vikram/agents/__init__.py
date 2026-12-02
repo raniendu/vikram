@@ -17,10 +17,12 @@ from pydantic import (
     field_validator,
 )
 from pydantic_ai import Agent
+from pydantic_ai.capabilities import AgentCapability
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai_harness import SubAgent, SubAgents
 
 from .. import DEFAULT_AGENT, providers
+from ..skills import skill_library
 from .tools import DELEGATE_TOOL, FUNCTION_TOOLS
 
 
@@ -44,6 +46,7 @@ class AgentSpec(BaseModel):
     )
     allowed_tools: list[str] | None = None
     delegates: list[str] | None = None
+    skills: bool = False
     model_settings: GenerationSettings = Field(default_factory=GenerationSettings)
     max_calls: int = Field(default=2, gt=0)
 
@@ -75,6 +78,11 @@ class AgentSpec(BaseModel):
 
     def build(self, delegates: list[SubAgent]) -> Agent:
         names = self.allowed_tools or []
+        capabilities: list[AgentCapability] = []
+        if self.skills:
+            capabilities.append(skill_library())
+        if DELEGATE_TOOL in names and delegates:
+            capabilities.append(SubAgents(agents=delegates))
         return Agent(
             model=providers.model_for(self.provider, self.model),
             name=self.name,
@@ -82,11 +90,7 @@ class AgentSpec(BaseModel):
             system_prompt=self.system_prompt,
             model_settings=ModelSettings(**self.model_settings),
             tools=[FUNCTION_TOOLS[name] for name in names if name != DELEGATE_TOOL],
-            capabilities=(
-                [SubAgents(agents=delegates)]
-                if DELEGATE_TOOL in names and delegates
-                else []
-            ),
+            capabilities=capabilities,
         )
 
 

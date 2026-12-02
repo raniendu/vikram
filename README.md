@@ -1,6 +1,6 @@
 # Vikram
 
-Vikram is the default agent in a CLI built with Pydantic AI and Pydantic AI Harness. It answers requests and can ask the `planner` specialist for a plan. Each invocation starts a fresh conversation.
+Vikram is the default agent in a CLI built with Pydantic AI and Pydantic AI Harness. It answers requests and can delegate coding work to the `coder` specialist. Each invocation starts a fresh conversation.
 
 | To… | Start here |
 | --- | --- |
@@ -10,22 +10,26 @@ Vikram is the default agent in a CLI built with Pydantic AI and Pydantic AI Harn
 
 ## Run the CLI
 
-Install Python 3.12 or newer and uv. From the repository root, install the locked dependencies and list the team. These commands work without a model server.
+With [uv](https://docs.astral.sh/uv/) installed, run the user-local installer from the checkout on macOS or Linux:
 
 ```sh
-uv sync --locked
-uv run --locked vikram agents
-uv run --locked vikram agents vikram
+./install.sh
 ```
 
-For live replies, start Ollama on this machine and install the model named in the agent's spec. Both bundled agents use `gemma4:e4b-it-qat`. Each agent keeps its own provider and model during direct calls and handoffs. To change a binding, edit the TOML spec and start a new process.
+The installer uses the locked Python dependencies and puts `vikram` in `~/.local/bin` without overwriting another launcher. See the [user guide](docs/user-guide.md#install-vikram) for installing alongside an existing launcher or running from the checkout.
 
 ```sh
-uv run vikram run "Ask the planner for a two-step plan to organize my bookshelf."
-uv run vikram run --agent planner "Plan a picnic for four."
+vikram                # Start an interactive prompt with Vikram
+vikram --agent coder  # Go directly to the coding specialist
 ```
 
-The first command lets Vikram delegate and summarize the answer. The second addresses the planner directly. The Ollama provider connects to `127.0.0.1:11434`.
+Type a prompt and press Enter. Each prompt starts fresh. Type `/exit` or press Ctrl-D to quit. For live replies, start Ollama locally and make sure the models are installed: Vikram uses `gemma4:26b-a4b-it-qat` and `coder` uses `north-mini-code-1.0:q4_K_M`. The Ollama provider connects to `127.0.0.1:11434`.
+
+Use `vikram agents` to list available agents or `vikram agents NAME` to inspect one without starting Ollama. To send one prompt without an interactive loop, use `vikram run "Plan a picnic for four."`.
+
+## Use skills
+
+`vikram skills` lists the skills both bundled agents can load from `~/.agents/skills` and `~/.local/share/vikram/skills`. See [Skill libraries](docs/user-guide.md#skill-libraries) for layout and precedence.
 
 ## Add an agent
 
@@ -36,7 +40,7 @@ name = "editor"
 description = "Edit supplied text for clarity."
 system_prompt = "Preserve the author's meaning and return the edited text."
 provider = "ollama"
-model = "gemma4:e4b-it-qat"
+model = "gemma4:26b-a4b-it-qat"
 allowed_tools = ["count_words"]
 max_calls = 2
 
@@ -45,9 +49,9 @@ temperature = 0.2
 max_tokens = 512
 ```
 
-Run `uv run vikram agents` to see the new agent. By default Vikram can delegate to it, and `vikram run --agent editor` selects it directly.
+Run `vikram agents` to see the new agent. By default Vikram can delegate to it, and `vikram --agent editor` selects it directly.
 
-This gives the editor a callable word counter. To also let it ask the planner for help, add `"delegate_task"` to `allowed_tools` and set `delegates = ["planner"]` above the `[model_settings]` table. Run `uv run vikram agents editor` to inspect its effective tools, delegates, model, and settings offline.
+This gives the editor a callable word counter. To also let it ask the coder for help, add `"delegate_task"` to `allowed_tools` and set `delegates = ["coder"]` above the `[model_settings]` table. Run `vikram agents editor` to inspect its effective tools, delegates, model, and settings offline.
 
 To use a separate directory with an installed CLI, copy the bundled specs into it and set `VIKRAM_AGENTS_DIR` to that directory. The [architecture guide](docs/architecture.md#agent-specifications) describes the fields and discovery rules.
 
@@ -56,7 +60,7 @@ To use a separate directory with an installed CLI, copy the bundled specs into i
 `vikram stdio` accepts one UTF-8 JSON request per input line and writes one JSON reply per output line. A future web backend can start this command and use private pipes. A terminal can exercise the same interface.
 
 ```sh
-printf '%s\n' '{"version":"1","prompt":"Help me plan a picnic."}' | uv run vikram stdio
+printf '%s\n' '{"version":"1","prompt":"Help me plan a picnic."}' | vikram stdio
 ```
 
 The architecture guide describes the wire format, how to add a specialist, and the decisions carried forward from the project retrospective. [Architecture and protocol](docs/architecture.md)
@@ -74,7 +78,7 @@ See the [evaluation guide](evals/README.md) for comparison commands and the repo
 
 ## Check the scaffold
 
-The tests exercise a complete planner handoff and the CLI protocol with an in-process model. They run offline after dependency installation.
+The tests exercise a complete coder handoff and the CLI protocol with in-process models. They run offline after dependency installation.
 
 ```sh
 uv run --locked python -m unittest discover -s tests -v

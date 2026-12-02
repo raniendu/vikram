@@ -1,10 +1,10 @@
 # Agent runtime and CLI protocol
 
-Both CLI modes call `vikram.runtime.run(request)`. This async function runs the selected agent under a shared request budget and returns a typed outcome. At startup, the catalog binds each agent to the provider and model in its spec. Agent definitions also supply the prompts, model settings and allowed tools. The CLI owns argument parsing, standard streams, and exit codes.
+Interactive prompts, one-shot `run` commands, and `stdio` requests all call `vikram.runtime.run(request)`. This async function runs the selected agent under a shared request budget and returns a typed outcome. At startup, the catalog binds each agent to the provider and model in its spec. Agent definitions also supply the prompts, model settings and allowed tools. The CLI owns argument parsing, standard streams, and exit codes.
 
 ## How the agents cooperate
 
-`vikram` is the default entry point. When a request needs planning, its Harness `delegate_task` tool can send the planner a brief. The planner uses its own bound model in a fresh context and returns its answer to Vikram. Vikram uses its own model again to finish the reply. [Harness subagents](https://pydantic.dev/docs/ai/harness/subagents/)
+`vikram` is the default entry point and uses `gemma4:26b-a4b-it-qat`. When a request needs coding expertise, its Harness `delegate_task` tool can send `coder` a brief. The coder uses `north-mini-code-1.0:q4_K_M` in a fresh context and returns its answer to Vikram. Vikram uses its own model again to finish the reply. [Harness subagents](https://pydantic.dev/docs/ai/harness/subagents/)
 
 ### Agent specifications
 
@@ -18,10 +18,11 @@ Place one UTF-8 TOML file per agent directly in [the bundled specs directory](..
 | `provider` | Required. The supported inference provider is `ollama`. |
 | `model` | Required. A nonblank Ollama model tag for direct and delegated calls. |
 | `allowed_tools` | Tool names granted to this agent. An empty list grants none. For older specs that omit the field, the harness grants only `delegate_task` when there are delegate targets. |
+| `skills` | Optional boolean. When true, load instructions and bundled text references from [trusted skill libraries](user-guide.md#skill-libraries), independently of `allowed_tools`. Defaults to false; both bundled specs opt in. |
 | `delegates` | Optional list of names this agent can call directly. When omitted, Vikram can call all specialists and each specialist starts with an empty list. An explicit empty list disables delegation for that agent. |
 | `max_calls` | Optional positive integer. Limits calls to this agent within a single parent agent run. Defaults to 2. |
 | `model_settings.temperature` | Optional nonnegative sampling temperature. |
-| `model_settings.max_tokens` | Optional positive output token limit per model response. |
+| `model_settings.max_tokens` | Optional positive output token limit per model response. The bundled specs omit it, leaving generation uncapped by token count under Ollama's default `num_predict = -1`. The context settings and request deadline still apply. |
 | `model_settings.top_p` | Optional nucleus sampling probability from 0 to 1. |
 | `model_settings.seed` | Optional integer sampling seed. |
 | `model_settings.stop_sequences` | Optional list of strings that mark where generation should stop. |
@@ -47,8 +48,8 @@ A backend can start `vikram stdio` with an argument array and communicate over t
 Example request and illustrative reply, shown as separate lines in wire order.
 
 ```jsonl
-{"version":"1","agent":"planner","prompt":"Help me sort a shelf of books."}
-{"version":"1","status":"completed","agent":"planner","provider":"ollama","model":"gemma4:e4b-it-qat","model_requests":1,"output":"Group the books by subject, then alphabetize each group by author."}
+{"version":"1","agent":"coder","prompt":"Write a Python function that doubles a number."}
+{"version":"1","status":"completed","agent":"coder","provider":"ollama","model":"north-mini-code-1.0:q4_K_M","model_requests":1,"output":"def double(n):\n    return 2 * n"}
 ```
 
 Malformed input, unsupported versions and extra fields return `invalid_request`. Other failure codes are `unknown_agent`, `model_error` and `run_failed`. A failed request leaves the process ready for the next line.
@@ -61,7 +62,7 @@ Malformed input, unsupported versions and extra fields return `invalid_request`.
 
 ## Decisions from the Vikram project retrospective
 
-- **Execution and permissions.** Both adapters use one runtime. The runtime connects to Ollama on the loopback endpoint. Each agent receives the supplied text and its resolved tool permissions. The top-level run has a 120-second deadline and a budget of eight model responses shared with its delegates. Record destination, data access and execution privileges separately if cloud providers or tools are introduced.
+- **Execution and permissions.** All CLI entry points use one runtime for inference. The runtime connects to Ollama on the loopback endpoint. Each agent receives the supplied text and its resolved tool permissions. The top-level run has a 120-second deadline and a budget of eight model responses shared with its delegates. Record destination, data access and execution privileges separately if cloud providers or tools are introduced.
 - **Evidence.** A completed reply identifies the entry agent, selected model and observed model request count. The count includes delegated calls. If a specialist later retrieves sources, carry the references through the handoff so a user can inspect the evidence behind a summary.
 - **Interruption and sessions.** Runs are currently stateless. If saved sessions are added, give each session one active writer, preserve interrupted output for inspection, and exclude partial turns from subsequent inference.
 - **Automation and evaluation.** Future watchers should advance their baseline only after successful retrieval and a typed outcome. For scheduled scripts, the retrospective proposed reviewing the exact script and pinned dependencies together before offline execution. For model comparisons, keep cases and grading fixed and record incomplete attempts separately. The current deterministic tests check routing and transport.

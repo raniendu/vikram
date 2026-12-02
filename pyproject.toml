@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.12,<3",
-    "pydantic-ai-harness>=0.77,<0.78",
+    "pydantic-ai-harness[skills]>=0.77,<0.78",
     "pydantic-ai-slim[openai]>=2,<3",
     "typer>=0.29,<0.30",
 ]
@@ -19,7 +19,7 @@ requires = ["uv_build>=0.12.17,<0.13.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-source-include = ["docs/*.md", "tests/*.py", "evals/*.py", "evals/README.md", "uv.lock"]
+source-include = ["docs/*.md", "tests/*.py", "evals/*.py", "evals/README.md", "install.sh", "uv.lock"]
 
 [dependency-groups]
 evals = [

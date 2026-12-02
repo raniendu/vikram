@@ -47,24 +47,36 @@ class EvaluationTests(unittest.TestCase):
             if (
                 info.function_tools
                 and not isinstance(part, ToolReturnPart)
-                and "picnic" in part.content
+                and "doubles" in part.content
             ):
-                args = {"agent_name": "planner", "task": "Plan a picnic."}
+                args = {
+                    "agent_name": "coder",
+                    "task": "Write a function that doubles a number.",
+                }
                 return ModelResponse(parts=[ToolCallPart("delegate_task", args)])
-            return ModelResponse(parts=[TextPart("The planner helped.")])
+            return ModelResponse(parts=[TextPart("The coder helped.")])
 
-        status, (team, standalone), make_model = self.compare(
-            ["harness", "--agents", "vikram", "planner"],
-            lambda name: FunctionModel(respond, model_name=name),
-        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, VIKRAM_AGENTS_DIR=directory),
+        ):
+            for name in ("vikram", "coder"):
+                (Path(directory) / f"{name}.toml").write_text(
+                    f'name="{name}"\ndescription="Test"\nsystem_prompt="Test."\n'
+                    'provider="ollama"\nmodel="shared-test-model"\n'
+                )
+            status, (team, standalone), make_model = self.compare(
+                ["harness", "--agents", "vikram", "coder"],
+                lambda name: FunctionModel(respond, model_name=name),
+            )
         self.assertEqual(
             {c.args for c in make_model.call_args_list},
-            {("ollama", "gemma4:e4b-it-qat")},
+            {("ollama", "shared-test-model")},
         )
-        self.assertEqual(team["experiment_metadata"]["model"], "gemma4:e4b-it-qat")
+        self.assertEqual(team["experiment_metadata"]["model"], "shared-test-model")
         self.assertEqual(status, 1)
         team_case = next(
-            c for c in team["cases"] if c["name"] == "explicit-planner-handoff"
+            c for c in team["cases"] if c["name"] == "explicit-coder-handoff"
         )
         self.assertEqual(team_case["metrics"]["model_requests"], 3)
         self.assertTrue(team_case["assertions"]["EqualsExpected"]["value"])
@@ -112,8 +124,8 @@ class EvaluationTests(unittest.TestCase):
             patch.dict(os.environ, VIKRAM_AGENTS_DIR=directory),
         ):
             for name, tag, delegates in (
-                ("vikram", "a", ["planner"]),
-                ("planner", "a", ["editor"]),
+                ("vikram", "a", ["coder"]),
+                ("coder", "a", ["editor"]),
                 ("editor", "b", []),
             ):
                 (Path(directory) / f"{name}.toml").write_text(

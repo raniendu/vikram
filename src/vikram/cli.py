@@ -10,10 +10,11 @@ from . import DEFAULT_AGENT
 from .agents import AgentCatalog, AgentSpecError, get_catalog
 from .protocol import Failed, RunRequest
 from .runtime import run
+from .skills import skill_library
 
 app = typer.Typer(
-    help="Run Vikram's agent team.",
-    no_args_is_help=True,
+    help="Start an interactive Vikram prompt, or run a subcommand.",
+    subcommand_metavar="[COMMAND [ARGS]...]",
     context_settings={"help_option_names": ["-h", "--help"]},
     rich_markup_mode=None,
 )
@@ -43,6 +44,48 @@ def invalid_request(error: ValidationError) -> Failed:
     return Failed(code="invalid_request", message=f"{field}: {issue['msg']}")
 
 
+def _prompt_loop(agent: str) -> None:
+    _require_agent(_load_catalog(), agent, "--agent")
+    interactive = sys.stdin.isatty()
+    if interactive:
+        typer.echo(f"Using {agent}. Enter a prompt, or /exit to quit.")
+
+    with asyncio.Runner() as runner:
+        while True:
+            try:
+                prompt = input("> " if interactive else "")
+            except EOFError:
+                return
+            command = prompt.strip()
+            if command == "/exit":
+                return
+            if not command:
+                continue
+            reply = runner.run(run(RunRequest(version="1", agent=agent, prompt=prompt)))
+            if isinstance(reply, Failed):
+                typer.echo(reply.message, err=True)
+            else:
+                print(reply.output)
+
+
+@app.callback(invoke_without_command=True)
+def launch(
+    ctx: typer.Context,
+    agent: Annotated[
+        str | None,
+        typer.Option("--agent", help="Agent for prompts or 'run' (default: vikram)."),
+    ] = None,
+) -> None:
+    if ctx.invoked_subcommand is None:
+        _prompt_loop(DEFAULT_AGENT if agent is None else agent)
+    elif agent is not None and ctx.invoked_subcommand != "run":
+        raise typer.BadParameter(
+            "Select an agent for interactive prompts or 'run'.", param_hint="--agent"
+        )
+    else:
+        ctx.obj = agent
+
+
 @app.command(help="List agents or inspect one agent's configuration.")
 def agents(
     name: Annotated[
@@ -59,13 +102,29 @@ def agents(
         print(f"{agent_name}{label}  {agent.description}")
 
 
+@app.command(help="List the skills available to the bundled agents.")
+def skills() -> None:
+    catalog = asyncio.run(skill_library().load())
+    available = [skill for skill in catalog.skills if skill.model_invocable]
+    if not available:
+        typer.echo("No model-invocable skills found.")
+    for skill in available:
+        typer.echo(f"{skill.name}  {skill.description}")
+    for skipped in catalog.skipped:
+        typer.echo(skipped.message, err=True)
+
+
 @app.command("run", help="Send one request.")
 def run_prompt(
+    ctx: typer.Context,
     prompt: Annotated[str, typer.Argument(help="The request to send.")],
     agent: Annotated[
-        str, typer.Option("--agent", help="Agent name (see 'vikram agents').")
-    ] = DEFAULT_AGENT,
+        str | None, typer.Option("--agent", help="Agent name (see 'vikram agents').")
+    ] = None,
 ) -> None:
+    if agent is None:
+        selected_agent = ctx.find_object(str)
+        agent = DEFAULT_AGENT if selected_agent is None else selected_agent
     _require_agent(_load_catalog(), agent, "--agent")
     try:
         request = RunRequest(version="1", agent=agent, prompt=prompt)

@@ -21,12 +21,12 @@ class ToolUse:
 
 
 suite = Dataset[str, list[ToolUse], None](
-    name="harness-routing-v1",
+    name="harness-routing-v2",
     cases=[
         Case(
-            name="explicit-planner-handoff",
-            inputs="Ask the planner for a two-step picnic plan, then summarize its answer.",
-            expected_output=[ToolUse("delegate_task", "planner", "success")],
+            name="explicit-coder-handoff",
+            inputs="Ask the coder for a Python function that doubles a number, then summarize its answer.",
+            expected_output=[ToolUse("delegate_task", "coder", "success")],
         ),
         Case(
             name="direct-answer",
