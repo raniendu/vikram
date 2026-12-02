@@ -1,0 +1,154 @@
+import asyncio
+import sys
+from typing import Annotated
+
+import pydantic_ai
+import typer
+from pydantic import ValidationError
+
+from . import DEFAULT_AGENT
+from .agents import AgentCatalog, AgentSpecError, get_catalog
+from .protocol import Failed, RunRequest
+from .runtime import run
+from .skills import skill_library
+
+app = typer.Typer(
+    help="Start an interactive Vikram prompt, or run a subcommand.",
+    subcommand_metavar="[COMMAND [ARGS]...]",
+    context_settings={"help_option_names": ["-h", "--help"]},
+    rich_markup_mode=None,
+)
+
+
+def _load_catalog() -> AgentCatalog:
+    pydantic_ai.BANNER_ENABLED = False
+    try:
+        return get_catalog()
+    except AgentSpecError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+
+def _require_agent(catalog: AgentCatalog, name: str, param_hint: str) -> None:
+    if name not in catalog.agents:
+        available = ", ".join(catalog.agents)
+        raise typer.BadParameter(
+            f"Unknown agent {name!r}. Available agents: {available}.",
+            param_hint=param_hint,
+        )
+
+
+def invalid_request(error: ValidationError) -> Failed:
+    issue = error.errors(include_input=False, include_url=False)[0]
+    field = ".".join(map(str, issue["loc"])) or "request"
+    return Failed(code="invalid_request", message=f"{field}: {issue['msg']}")
+
+
+def _prompt_loop(agent: str) -> None:
+    _require_agent(_load_catalog(), agent, "--agent")
+    interactive = sys.stdin.isatty()
+    if interactive:
+        typer.echo(f"Using {agent}. Enter a prompt, or /exit to quit.")
+
+    with asyncio.Runner() as runner:
+        while True:
+            try:
+                prompt = input("> " if interactive else "")
+            except EOFError:
+                return
+            command = prompt.strip()
+            if command == "/exit":
+                return
+            if not command:
+                continue
+            reply = runner.run(run(RunRequest(version="1", agent=agent, prompt=prompt)))
+            if isinstance(reply, Failed):
+                typer.echo(reply.message, err=True)
+            else:
+                print(reply.output)
+
+
+@app.callback(invoke_without_command=True)
+def launch(
+    ctx: typer.Context,
+    agent: Annotated[
+        str | None,
+        typer.Option("--agent", help="Agent for prompts or 'run' (default: vikram)."),
+    ] = None,
+) -> None:
+    if ctx.invoked_subcommand is None:
+        _prompt_loop(DEFAULT_AGENT if agent is None else agent)
+    elif agent is not None and ctx.invoked_subcommand != "run":
+        raise typer.BadParameter(
+            "Select an agent for interactive prompts or 'run'.", param_hint="--agent"
+        )
+    else:
+        ctx.obj = agent
+
+
+@app.command(help="List agents or inspect one agent's configuration.")
+def agents(
+    name: Annotated[
+        str | None, typer.Argument(help="Show the resolved spec as JSON.")
+    ] = None,
+) -> None:
+    catalog = _load_catalog()
+    if name is not None:
+        _require_agent(catalog, name, "NAME")
+        print(catalog.specs[name].model_dump_json(indent=2))
+        return
+    for agent_name, agent in catalog.agents.items():
+        label = " (default)" if agent_name == DEFAULT_AGENT else ""
+        print(f"{agent_name}{label}  {agent.description}")
+
+
+@app.command(help="List the skills available to the bundled agents.")
+def skills() -> None:
+    catalog = asyncio.run(skill_library().load())
+    available = [skill for skill in catalog.skills if skill.model_invocable]
+    if not available:
+        typer.echo("No model-invocable skills found.")
+    for skill in available:
+        typer.echo(f"{skill.name}  {skill.description}")
+    for skipped in catalog.skipped:
+        typer.echo(skipped.message, err=True)
+
+
+@app.command("run", help="Send one request.")
+def run_prompt(
+    ctx: typer.Context,
+    prompt: Annotated[str, typer.Argument(help="The request to send.")],
+    agent: Annotated[
+        str | None, typer.Option("--agent", help="Agent name (see 'vikram agents').")
+    ] = None,
+) -> None:
+    if agent is None:
+        selected_agent = ctx.find_object(str)
+        agent = DEFAULT_AGENT if selected_agent is None else selected_agent
+    _require_agent(_load_catalog(), agent, "--agent")
+    try:
+        request = RunRequest(version="1", agent=agent, prompt=prompt)
+    except ValidationError as exc:
+        raise typer.BadParameter(
+            invalid_request(exc).message, param_hint="PROMPT"
+        ) from exc
+    reply = asyncio.run(run(request))
+    if isinstance(reply, Failed):
+        typer.echo(reply.message, err=True)
+        raise typer.Exit(1)
+    print(reply.output)
+
+
+@app.command(help="Read versioned JSON lines from stdin.")
+def stdio() -> None:
+    _load_catalog()
+    with asyncio.Runner() as runner:
+        for line in sys.stdin.buffer:
+            try:
+                request = RunRequest.model_validate_json(line)
+            except ValidationError as exc:
+                reply = invalid_request(exc)
+            else:
+                reply = runner.run(run(request))
+            sys.stdout.buffer.write(reply.model_dump_json().encode("utf-8") + b"\n")
+            sys.stdout.buffer.flush()
