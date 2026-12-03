@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from datetime import UTC, datetime
@@ -6,8 +7,13 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
+from pydantic_ai.messages import TextPart, UserPromptPart
+from pydantic_ai.models import override_allow_model_requests
+from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.test import TestModel
 from starlette.testclient import TestClient
 
+from vikram.agents import get_catalog
 from vikram.web.server import create_app
 from vikram.web.store import Schedule, Store
 
@@ -87,6 +93,13 @@ class StoreTests(unittest.TestCase):
 class WebTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(
+            patch.dict(os.environ, HOME=str(self.tmp), XDG_DATA_HOME=str(self.tmp))
+        )
+        self.enterContext(patch("pydantic_ai.BANNER_ENABLED", False))
+        self.enterContext(override_allow_model_requests(False))
+        get_catalog.cache_clear()
+        self.addCleanup(get_catalog.cache_clear)
         self.enterContext(patch("vikram.web.server.worker", new=self.idle))
         app = create_app(self.tmp / "data", self.tmp)
         self.client = self.enterContext(TestClient(app, base_url="http://localhost"))
@@ -96,6 +109,108 @@ class WebTests(unittest.TestCase):
         import asyncio
 
         await asyncio.Future()
+
+    def ag_ui_events(self, url, messages, tools=()):
+        run_id = str(uuid4())
+        response = self.client.post(
+            url,
+            json={
+                "threadId": "chat",
+                "runId": run_id,
+                "messages": messages,
+                "tools": tools,
+                "state": {},
+                "context": [],
+                "forwardedProps": {},
+            },
+            headers={"Accept": "text/event-stream"},
+        )
+        response.raise_for_status()
+        self.assertTrue(
+            response.headers["content-type"].startswith("text/event-stream")
+        )
+        events = [
+            json.loads(line[5:])
+            for line in response.iter_lines()
+            if line.startswith("data:")
+        ]
+        self.assertEqual(events[0]["type"], "RUN_STARTED")
+        self.assertEqual(events[-1]["type"], "RUN_FINISHED")
+        for event in (events[0], events[-1]):
+            self.assertEqual((event["threadId"], event["runId"]), ("chat", run_id))
+        return events
+
+    def test_ag_ui_streams_for_default_and_selected_agent_with_client_history(self):
+        agents = get_catalog().agents
+        self.enterContext(
+            agents["vikram"].override(
+                model=TestModel(call_tools=[], custom_output_text="Hello from Vikram")
+            )
+        )
+        history = []
+
+        async def stream(messages, _info):
+            history.extend(
+                part.content
+                for message in messages
+                for part in message.parts
+                if isinstance(part, (TextPart, UserPromptPart))
+            )
+            yield "Hello from coder"
+
+        self.enterContext(
+            agents["coder"].override(model=FunctionModel(stream_function=stream))
+        )
+
+        messages = [{"id": "prompt", "role": "user", "content": "Hello"}]
+
+        def run(url):
+            events = self.ag_ui_events(url, messages)
+            return "".join(
+                e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT"
+            )
+
+        reply = run("/api/ag-ui")
+        self.assertEqual(reply, "Hello from Vikram")
+        messages.extend(
+            [
+                {"id": "answer", "role": "assistant", "content": reply},
+                {"id": "followup", "role": "user", "content": "Continue"},
+            ]
+        )
+        self.assertEqual(run("/api/ag-ui/coder"), "Hello from coder")
+        self.assertEqual(history, ["Hello", reply, "Continue"])
+        self.assertEqual(self.client.get("/api/sessions").json(), [])
+
+    def test_ag_ui_streams_a_client_tool_call(self):
+        agent = get_catalog().agents["coder"]
+        tool = {
+            "name": "show_greeting",
+            "description": "Show a greeting in the client.",
+            "parameters": {"type": "object", "properties": {}},
+        }
+        with agent.override(model=TestModel(call_tools=["show_greeting"])):
+            events = self.ag_ui_events(
+                "/api/ag-ui/coder",
+                [{"id": "prompt", "role": "user", "content": "Greet me"}],
+                tools=[tool],
+            )
+        start = next(event for event in events if event["type"] == "TOOL_CALL_START")
+        end = next(event for event in events if event["type"] == "TOOL_CALL_END")
+        self.assertEqual(start["toolCallName"], "show_greeting")
+        self.assertEqual(end["toolCallId"], start["toolCallId"])
+
+    def test_ag_ui_rejects_invalid_requests_before_streaming(self):
+        url = "/api/ag-ui"
+        for status, options in [
+            (403, {"json": {}, "headers": {"Origin": "https://outside.example"}}),
+            (415, {"data": {"prompt": "Hello"}}),
+            (413, {"json": {"messages": ["a" * 512_000]}}),
+            (422, {"json": {"messages": []}}),
+        ]:
+            with self.subTest(status=status):
+                self.assertEqual(self.client.post(url, **options).status_code, status)
+        self.assertEqual(self.client.post(url + "/missing", json={}).status_code, 404)
 
     def test_sessions_are_isolated_and_inputs_are_constrained(self):
         def create(agent):

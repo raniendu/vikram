@@ -43,6 +43,8 @@ uv run --locked vikram web
 
 Open <http://127.0.0.1:8765>. Start a named conversation with any installed agent or schedule a prompt for later. The server keeps history and schedules in SQLite. For remote access, use the [server setup and SSH tunnel](docs/user-guide.md#web-console-on-a-server).
 
+AG-UI clients can stream replies from the same server. Send a `POST` to `/api/ag-ui` for Vikram or `/api/ag-ui/coder` for the coding specialist. [AG-UI request example](docs/user-guide.md#connect-an-ag-ui-client)
+
 ## Use skills
 
 `vikram skills` lists the skills both bundled agents can load from `~/.agents/skills` and `~/.local/share/vikram/skills`. See [Skill libraries](docs/user-guide.md#skill-libraries) for layout and precedence.

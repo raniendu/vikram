@@ -6,13 +6,16 @@ import json
 import logging
 import os
 import sys
-from contextlib import asynccontextmanager, suppress
+from collections.abc import Callable
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import uvicorn
 from pydantic import Field, ValidationError
+from pydantic_ai.ui.ag_ui import AGUIAdapter
+from pydantic_ai.usage import UsageLimits
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
@@ -22,7 +25,9 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from .. import DEFAULT_AGENT
 from ..agents import get_catalog
+from ..runtime import MODEL_REQUEST_LIMIT, RUN_TIMEOUT_SECONDS
 from ..skills import skill_library
 from .store import Input, Schedule, Session, Store
 
@@ -38,7 +43,7 @@ class Enabled(Input):
     enabled: bool
 
 
-async def read_body(request: Request, schema):
+async def read_body[T](request: Request, parse: Callable[[bytes], T]) -> T:
     # Browser writes must be same-origin JSON. Keep the local endpoint safe
     # from cross-site forms and bound request memory before JSON decoding.
     if request.headers.get("origin") not in (None, str(request.base_url).rstrip("/")):
@@ -51,7 +56,7 @@ async def read_body(request: Request, schema):
             raise HTTPException(413, "The request is too large.")
         body.extend(chunk)
     try:
-        return schema.model_validate_json(body)
+        return parse(bytes(body))
     except ValidationError as exc:
         issue = exc.errors(include_input=False, include_url=False)[0]
         raise HTTPException(
@@ -141,7 +146,10 @@ def create_app(data_dir: Path, assets: Path):
                 )
             task = asyncio.create_task(worker(store))
             try:
-                yield
+                async with AsyncExitStack() as stack:
+                    for agent in get_catalog().agents.values():
+                        await stack.enter_async_context(agent)
+                    yield
             finally:
                 task.cancel()
                 try:
@@ -171,11 +179,25 @@ def create_app(data_dir: Path, assets: Path):
             ]
         )
 
+    async def ag_ui(request):
+        name = request.path_params.get("agent", DEFAULT_AGENT)
+        agent = get_catalog().agents.get(name)
+        if agent is None:
+            raise HTTPException(404, "Agent not found.")
+        run_input = await read_body(request, AGUIAdapter.build_run_input)
+        adapter = AGUIAdapter(agent, run_input, accept=request.headers.get("accept"))
+        return adapter.streaming_response(
+            adapter.run_stream(
+                usage_limits=UsageLimits(request_limit=MODEL_REQUEST_LIMIT),
+                timeout=RUN_TIMEOUT_SECONDS,
+            )
+        )
+
     async def sessions(request):
         store = request.app.state.store
         if request.method == "GET":
             return JSONResponse(store.sessions())
-        form = await read_body(request, Session)
+        form = await read_body(request, Session.model_validate_json)
         require_agent(form.agent)
         with store.db:
             sid = store.new_session(form.title, form.agent)
@@ -185,7 +207,7 @@ def create_app(data_dir: Path, assets: Path):
         store = request.app.state.store
         sid = request.path_params["sid"]
         if request.method == "POST":
-            form = await read_body(request, Prompt)
+            form = await read_body(request, Prompt.model_validate_json)
         try:
             detail = store.detail(sid)
         except KeyError:
@@ -204,9 +226,9 @@ def create_app(data_dir: Path, assets: Path):
             return JSONResponse(store.schedules())
         ident = request.path_params.get("ident")
         if request.method == "PATCH":
-            form = await read_body(request, Enabled)
+            form = await read_body(request, Enabled.model_validate_json)
         else:
-            form = await read_body(request, Schedule)
+            form = await read_body(request, Schedule.model_validate_json)
         row = store.db.execute(
             "SELECT * FROM schedules WHERE id=?", (ident,)
         ).fetchone()
@@ -250,6 +272,8 @@ def create_app(data_dir: Path, assets: Path):
         exception_handlers={HTTPException: error},
         routes=[
             Route("/api/agents", agents),
+            Route("/api/ag-ui", ag_ui, methods=["POST"]),
+            Route("/api/ag-ui/{agent}", ag_ui, methods=["POST"]),
             Route("/api/skills", skills),
             Route("/api/sessions", sessions, methods=["GET", "POST"]),
             Route("/api/sessions/{sid}", session, methods=["GET", "POST"]),

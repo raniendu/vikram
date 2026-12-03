@@ -19,7 +19,8 @@ from pydantic_ai.usage import UsageLimits
 from .agents import get_catalog
 from .protocol import Completed, Failed, RunRequest
 
-_RUN_TIMEOUT_SECONDS = 120
+RUN_TIMEOUT_SECONDS = 120
+MODEL_REQUEST_LIMIT = 8
 
 
 @dataclass(frozen=True)
@@ -73,8 +74,8 @@ async def _execute(
         return Failed(code="unknown_agent", message=f"Unknown agent {request.agent!r}.")
     spec = catalog.specs[request.agent]
     try:
-        async with asyncio.timeout(_RUN_TIMEOUT_SECONDS), agent:
-            limits = UsageLimits(request_limit=8)
+        async with asyncio.timeout(RUN_TIMEOUT_SECONDS), agent:
+            limits = UsageLimits(request_limit=MODEL_REQUEST_LIMIT)
             if interactive is None:
                 result = await agent.run(request.prompt, usage_limits=limits)
             else:
@@ -88,7 +89,7 @@ async def _execute(
     except TimeoutError:
         return Failed(
             code="run_failed",
-            message=f"The run exceeded {_RUN_TIMEOUT_SECONDS} seconds.",
+            message=f"The run exceeded {RUN_TIMEOUT_SECONDS} seconds.",
         )
     except ModelAPIError as exc:
         if interactive is not None and isinstance(exc, ModelContextWindowExceededError):
