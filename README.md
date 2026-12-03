@@ -1,6 +1,6 @@
 # Vikram
 
-Vikram is the default agent in a CLI built with Pydantic AI and Pydantic AI Harness. It answers requests and can delegate coding work to the `coder` specialist. Each invocation starts a fresh conversation.
+Vikram is the default agent in a CLI built with Pydantic AI and Pydantic AI Harness. It answers requests and can delegate coding work to the `coder` specialist. The full-screen terminal chat keeps successful turns in memory for follow-ups. A new invocation starts a fresh chat.
 
 | To… | Start here |
 | --- | --- |
@@ -19,11 +19,14 @@ With [uv](https://docs.astral.sh/uv/) installed, run the user-local installer fr
 The installer uses the locked Python dependencies and puts `vikram` in `~/.local/bin` without overwriting another launcher. See the [user guide](docs/user-guide.md#install-vikram) for installing alongside an existing launcher or running from the checkout.
 
 ```sh
-vikram                # Start an interactive prompt with Vikram
+vikram                # Open full-screen chat with Vikram
 vikram --agent coder  # Go directly to the coding specialist
+vikram --plain        # Use the original stateless line prompt
 ```
 
-Type a prompt and press Enter. Each prompt starts fresh. Type `/exit` or press Ctrl-D to quit. For live replies, start Ollama locally and make sure the models are installed: Vikram uses `gemma4:26b-a4b-it-qat` and `coder` uses `north-mini-code-1.0:q4_K_M`. The Ollama provider connects to `127.0.0.1:11434`.
+Press Enter to send, Alt+Enter or F2 for a newline, and Esc or Ctrl+C to stop a turn. Use `/agent` to switch agents, `/new` to clear the chat, `/help` to see the keys, or Ctrl+Q to quit. Chats are not saved. Full screen requires terminal stdin and stdout and `TERM` other than `dumb`; otherwise Vikram uses the line prompt automatically.
+
+You can open the chat and switch agents without Ollama. For live replies, start Ollama locally and install the configured models: Vikram uses `gemma4:26b-a4b-it-qat` and `coder` uses `north-mini-code-1.0:q4_K_M`. The Ollama provider connects to `127.0.0.1:11434`.
 
 Use `vikram agents` to list available agents or `vikram agents NAME` to inspect one without starting Ollama. To send one prompt without an interactive loop, use `vikram run "Plan a picnic for four."`.
 

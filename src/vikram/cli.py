@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 from typing import Annotated
 
@@ -45,7 +46,6 @@ def invalid_request(error: ValidationError) -> Failed:
 
 
 def _prompt_loop(agent: str) -> None:
-    _require_agent(_load_catalog(), agent, "--agent")
     interactive = sys.stdin.isatty()
     if interactive:
         typer.echo(f"Using {agent}. Enter a prompt, or /exit to quit.")
@@ -75,9 +75,30 @@ def launch(
         str | None,
         typer.Option("--agent", help="Agent for prompts or 'run' (default: vikram)."),
     ] = None,
+    plain: Annotated[
+        bool,
+        typer.Option("--plain", help="Use the line prompt instead of full screen."),
+    ] = False,
 ) -> None:
     if ctx.invoked_subcommand is None:
-        _prompt_loop(DEFAULT_AGENT if agent is None else agent)
+        name = DEFAULT_AGENT if agent is None else agent
+        catalog = _load_catalog()
+        _require_agent(catalog, name, "--agent")
+        if (
+            not plain
+            and sys.stdin.isatty()
+            and sys.stdout.isatty()
+            and os.environ.get("TERM") != "dumb"
+        ):
+            from .tui import VikramApp
+
+            VikramApp(catalog, name).run()
+        else:
+            _prompt_loop(name)
+    elif plain:
+        raise typer.BadParameter(
+            "Use --plain only with the interactive prompt.", param_hint="--plain"
+        )
     elif agent is not None and ctx.invoked_subcommand != "run":
         raise typer.BadParameter(
             "Select an agent for interactive prompts or 'run'.", param_hint="--agent"
