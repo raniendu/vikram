@@ -303,7 +303,7 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
             "vikram.providers.model_for",
             return_value=FunctionModel(stream_function=stream),
         ):
-            with patch("vikram.runtime._RUN_TIMEOUT_SECONDS", 0.02):
+            with patch("vikram.runtime.RUN_TIMEOUT_SECONDS", 0.02):
                 outcome = await run_turn(
                     request("Timeout"), (), lambda _: None, CancellationToken()
                 )

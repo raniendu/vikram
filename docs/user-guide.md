@@ -164,3 +164,22 @@ Use `systemctl --user daemon-reload` and `systemctl --user enable --now vikram`.
 - The worker executes one turn at a time. After downtime, an overdue schedule queues once, then advances to its next future occurrence. Failed and interrupted turns stay visible. Only successful turns enter the agent's follow-up history.
 - **Context** shows reported entry-agent tool calls and successful skill file reads. The status bar uses the last successful response's reported input and output tokens and the active Ollama runner's context window. Missing telemetry appears as a dash. Model requests count completed turns' reported requests, including delegation.
 - The default data directory is `~/.local/share/vikram/web`, or `$XDG_DATA_HOME/vikram/web` when set. Override it with `--data-dir`. Stop the service before copying its database for a backup.
+
+## Connect an AG-UI client
+
+With `vikram web` and Ollama running, point your AG-UI client at `http://127.0.0.1:8765/api/ag-ui`. This selects Vikram. To select another installed agent, append its name, for example `/api/ag-ui/coder`.
+
+```sh
+curl -N http://127.0.0.1:8765/api/ag-ui \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: text/event-stream' \
+  -d '{
+    "threadId": "example-chat", "runId": "turn-1",
+    "messages": [{"id": "m1", "role": "user", "content": "Say hello."}],
+    "tools": [], "context": [], "state": {}, "forwardedProps": {}
+  }'
+```
+
+Read the server-sent events as they arrive. A successful text reply starts with `RUN_STARTED`, carries text in `TEXT_MESSAGE_CONTENT` deltas, and ends with `RUN_FINISHED`. A run failure can arrive as `RUN_ERROR` after streaming has begun.
+
+AG-UI runs execute independently of the web console’s session queue. The client owns its conversation history. For a follow-up, reuse the thread ID, choose a fresh run ID, and send the prior messages with the new user message. Each request can contain up to 512,000 bytes of JSON. Browser clients must use the server’s origin or relay requests through their own backend. [Pydantic AI AG-UI integration](https://pydantic.dev/docs/ai/integrations/ui/ag-ui/)
