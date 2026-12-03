@@ -56,4 +56,19 @@ uv run --offline --locked --group evals python -m unittest evals.test_suites -v
 
 The first suite covers spec validation, tool grants, delegation and CLI behavior. The second checks matched model requests, actual handoffs, and unscored incomplete attempts. To reproduce a change in routing or tool use, follow the existing fixtures. They use a temporary spec directory, clear the cached catalog between configurations, substitute a Pydantic AI `FunctionModel` at `vikram.providers.model_for`, and disable live model requests. [Agent tests](../tests/test_agent_specs.py) · [CLI tests](../tests/test_cli.py) · [Evaluation tests](../evals/test_suites.py)
 
-For packaging changes, run `uv build` from the root. The wheel carries the CLI and bundled TOML specs. The source distribution also carries the guides, evals and tests. When handing off a change, report the checks you ran and identify any behavior that still needs a live model.
+## Build and package the web console
+
+The browser client lives in [web/src](../web/src/). The [Python service](../src/vikram/web/) serves the client, stores sessions in SQLite, and runs prompts through the CLI. The [web tests](../tests/test_web.py) exercise the service, schedule timing and session transport.
+
+From the repository root, use npm with Node.js 22.12 or newer. Build the browser files before packaging Python so the wheel and source distribution contain the UI.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+npm --prefix web run test:sites
+uv build
+```
+
+The client build copies its output into `src/vikram/web/static/`. Git ignores that generated directory. Distribute the resulting wheel from `dist/` to run the server without a frontend build toolchain. [Wheel installation and remote access](user-guide.md#web-console-on-a-server)
+
+During UI development, start `uv run --locked vikram web` on its default port after the first build. In a second terminal run `npm --prefix web run dev` and open the URL Vite prints. Vite reloads the client on edits and forwards `/api` requests to port 8765. Rebuild the client to test the Python-served version.

@@ -5,3 +5,6 @@ __pycache__/
 /build/
 /dist/
 *.egg-info/
+/web/node_modules/
+/web/dist/
+/src/vikram/web/static/

@@ -1,4 +1,4 @@
-"""Shared execution; only full-screen turns accept and return history."""
+"""Shared execution; interactive turns accept and return history."""
 
 import asyncio
 from collections.abc import AsyncIterable, Callable, Sequence
