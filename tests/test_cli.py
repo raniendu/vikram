@@ -1,8 +1,10 @@
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models import override_allow_model_requests
@@ -32,6 +34,7 @@ class CliTests(unittest.TestCase):
             run = self.runner.invoke(app, ["run", "-h"], catch_exceptions=False)
         self.assertEqual(root.exit_code, 0)
         self.assertIn("--agent", root.stdout)
+        self.assertIn("--plain", root.stdout)
         for command in ("agents", "run", "skills", "stdio"):
             self.assertIn(command, root.stdout)
         self.assertEqual(run.exit_code, 0)
@@ -59,6 +62,84 @@ class CliTests(unittest.TestCase):
                 RunRequest(version="1", agent="vikram", prompt="Another request"),
             ],
         )
+
+    def test_terminal_selection(self):
+        for stdin, stdout, term, args, selected in (
+            (True, True, "xterm", [], "vikram"),
+            (True, True, "xterm", ["--agent", "coder"], "coder"),
+            (False, True, "xterm", [], None),
+            (True, False, "xterm", [], None),
+            (True, True, "dumb", [], None),
+            (True, True, "xterm", ["--plain"], None),
+        ):
+            with (
+                self.subTest(stdin=stdin, stdout=stdout, term=term, args=args),
+                patch.dict(os.environ, TERM=term),
+                patch("vikram.tui.VikramApp") as tui,
+                patch("vikram.cli._prompt_loop") as plain,
+                patch("vikram.cli.sys", new_callable=PropertyMock) as streams,
+            ):
+                streams.stdin.isatty.return_value = stdin
+                streams.stdout.isatty.return_value = stdout
+                result = self.runner.invoke(app, args, catch_exceptions=False)
+                self.assertEqual(result.exit_code, 0)
+                if selected is None:
+                    tui.assert_not_called()
+                    plain.assert_called_once_with("vikram")
+                else:
+                    plain.assert_not_called()
+                    tui.assert_called_once_with(get_catalog(), selected)
+                    tui.return_value.run.assert_called_once_with()
+
+    def test_terminal_validates_before_opening(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("vikram.tui.VikramApp") as tui,
+            patch("vikram.cli.sys", new_callable=PropertyMock) as streams,
+            patch.dict(os.environ, TERM="xterm"),
+        ):
+            streams.stdin.isatty.return_value = streams.stdout.isatty.return_value = (
+                True
+            )
+            invalid_agent = self.runner.invoke(
+                app, ["--agent", "unknown"], catch_exceptions=False
+            )
+            get_catalog.cache_clear()
+            with patch.dict(os.environ, VIKRAM_AGENTS_DIR=directory):
+                invalid_spec = self.runner.invoke(app, [], catch_exceptions=False)
+            self.assertEqual(invalid_agent.exit_code, 2)
+            self.assertIn("Unknown agent", invalid_agent.stderr)
+            self.assertEqual(invalid_spec.exit_code, 2)
+            self.assertIn("Missing default agent", invalid_spec.stderr)
+            tui.assert_not_called()
+
+    def test_piped_prompt_does_not_import_textual_or_print_a_banner(self):
+        script = (
+            "import sys; from vikram.cli import app; app(standalone_mode=False); "
+            "assert not any(name.split('.')[0] == 'textual' for name in sys.modules)"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            input="/exit\n",
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        self.assertEqual((result.stdout, result.stderr), ("", ""))
+
+    def test_plain_is_root_only(self):
+        for args in (
+            ["--plain", "agents"],
+            ["--plain", "run", "hi"],
+            ["stdio", "--plain"],
+        ):
+            with self.subTest(args=args), patch("vikram.cli.get_catalog") as catalog:
+                result = self.runner.invoke(app, args, catch_exceptions=False)
+                self.assertEqual(result.exit_code, 2)
+                self.assertIn("--plain", result.stderr)
+                self.assertEqual(result.stdout, "")
+                catalog.assert_not_called()
 
     def test_interactive_agent_override_continues_after_failure_until_eof(self):
         failure = Failed(code="model_error", message="Model unavailable.")

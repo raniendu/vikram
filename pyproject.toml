@@ -5,9 +5,11 @@ description = "A CLI for Vikram and its cooperating Pydantic AI agents."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "markdown-it-py>=4.3,<5",
     "pydantic>=2.12,<3",
     "pydantic-ai-harness[skills]>=0.77,<0.78",
     "pydantic-ai-slim[openai]>=2,<3",
+    "textual>=8.2,<9",
     "typer>=0.29,<0.30",
 ]
 

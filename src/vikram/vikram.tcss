@@ -1,0 +1,105 @@
+Screen {
+    layout: vertical;
+}
+
+#chat-header, #chat-footer {
+    height: 1;
+    padding: 0 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+    background: $panel;
+}
+
+#chat-header {
+    color: $accent;
+    text-style: bold;
+}
+
+#chat-footer {
+    color: $text;
+}
+
+#chat-footer.active {
+    color: $warning;
+}
+
+#transcript {
+    height: 1fr;
+    padding: 0 1;
+    scrollbar-size-vertical: 1;
+}
+
+#transcript:focus {
+    padding-left: 0;
+    border-left: solid $accent;
+}
+
+/* Keep short conversations at the top while the scroll view follows the end. */
+#chat-rows {
+    min-height: 100%;
+}
+
+#composer {
+    height: 5;
+}
+
+#composer.-read-only {
+    opacity: 65%;
+}
+
+.turn {
+    margin-bottom: 1;
+}
+
+.title {
+    text-style: bold;
+}
+
+.user {
+    color: $accent;
+}
+
+.assistant {
+    color: $success;
+    margin-top: 1;
+}
+
+.tool {
+    color: $text-muted;
+    padding-left: 1;
+}
+
+.notice {
+    color: $warning;
+    padding-left: 1;
+}
+
+.turn Markdown {
+    padding: 0;
+    margin: 0;
+}
+
+ModalScreen {
+    align: center middle;
+    background: $background 70%;
+}
+
+.dialog {
+    width: 68;
+    max-width: 100%;
+    height: auto;
+    max-height: 100%;
+    padding: 1;
+    border: round $accent;
+    background: $surface;
+}
+
+.dialog OptionList {
+    height: auto;
+    min-height: 1;
+    max-height: 1fr;
+}
+
+.dialog Button {
+    margin-top: 1;
+}

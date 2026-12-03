@@ -1,6 +1,14 @@
 # Agent runtime and CLI protocol
 
-Interactive prompts, one-shot `run` commands, and `stdio` requests all call `vikram.runtime.run(request)`. This async function runs the selected agent under a shared request budget and returns a typed outcome. At startup, the catalog binds each agent to the provider and model in its spec. Agent definitions also supply the prompts, model settings and allowed tools. The CLI owns argument parsing, standard streams, and exit codes.
+The line prompt, `run`, `stdio`, and harness evals call `vikram.runtime.run(request)`. This async function is stateless and returns the existing typed reply without observing the event stream. At startup, the catalog binds each agent to the provider and model in its spec. Agent definitions also supply the prompts, model settings and allowed tools. The CLI owns argument parsing, standard streams, and exit codes.
+
+## Full-screen chat
+
+The CLI validates the catalog and selected agent before importing the Textual app. It opens the alternate screen only when stdin and stdout are terminals, `TERM` is not `dumb`, and the user did not pass `--plain`. The [user guide](user-guide.md#start-vikram) lists the keys, including Enter to send, Alt+Enter or F2 for a newline, Esc or Ctrl+C to stop, and Ctrl+Q to stop and quit. `run`, `stdio`, `agents`, and `skills` never open the TUI.
+
+The app owns the display transcript and the current agent's in-memory model history separately. Its sole turn worker calls `runtime.run_turn` with a copy of the prior successful history, a synchronous event observer, and a fresh cancellation token. It shares the stateless executor, agent lifecycle, 120-second deadline, and eight-request budget including delegates. Only a successful, non-stopped turn replaces committed history. `/new`, changing agents, and quitting discard it; nothing is saved or silently truncated.
+
+The event projector sends plain text from the entry agent's latest model response and pairs tool events by call ID. The final runtime output replaces the preview with one Markdown answer. Tool arguments, results, and thinking are not shown; Markdown cannot open links or load external resources. Warnings emitted under normal Python warning policy appear as turn notices. The transcript and its notices are not replayed to the model.
 
 ## How the agents cooperate
 
@@ -62,9 +70,9 @@ Malformed input, unsupported versions and extra fields return `invalid_request`.
 
 ## Decisions from the Vikram project retrospective
 
-- **Execution and permissions.** All CLI entry points use one runtime for inference. The runtime connects to Ollama on the loopback endpoint. Each agent receives the supplied text and its resolved tool permissions. The top-level run has a 120-second deadline and a budget of eight model responses shared with its delegates. Record destination, data access and execution privileges separately if cloud providers or tools are introduced.
+- **Execution and permissions.** All CLI entry points use one runtime for inference. The runtime connects to Ollama on the loopback endpoint. Each agent receives the supplied text and its resolved tool permissions. The top-level run has a 120-second deadline and a budget of eight model requests shared with its delegates. Record destination, data access and execution privileges separately if cloud providers or tools are introduced.
 - **Evidence.** A completed reply identifies the entry agent, selected model and observed model request count. The count includes delegated calls. If a specialist later retrieves sources, carry the references through the handoff so a user can inspect the evidence behind a summary.
-- **Interruption and sessions.** Runs are currently stateless. If saved sessions are added, give each session one active writer, preserve interrupted output for inspection, and exclude partial turns from subsequent inference.
+- **Interruption and sessions.** Automation remains stateless. Full-screen chat allows one active turn, preserves interrupted output for inspection, and excludes partial turns from subsequent inference.
 - **Automation and evaluation.** Future watchers should advance their baseline only after successful retrieval and a typed outcome. For scheduled scripts, the retrospective proposed reviewing the exact script and pinned dependencies together before offline execution. For model comparisons, keep cases and grading fixed and record incomplete attempts separately. The current deterministic tests check routing and transport.
 
-The source for these decisions is *Vikram Project Learnings*, November 27, 2026. Sessions, scheduling and a web interface are future work. The harness evaluations exercise the CLI runtime, and the model evaluations use direct requests to isolate model behavior. [Evaluation guide](../evals/README.md)
+The source for these decisions is *Vikram Project Learnings*, November 27, 2026. Saved sessions, scheduling and a web interface are future work. The harness evaluations exercise the CLI runtime, and the model evaluations use direct requests to isolate model behavior. [Evaluation guide](../evals/README.md)

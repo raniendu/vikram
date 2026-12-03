@@ -15,7 +15,21 @@ For development, use `uv sync --locked` and activate the checkout with `source .
 
 ## Start Vikram
 
-`vikram` starts a prompt with the Vikram agent. Use `vikram --agent coder` to select the coding specialist instead. Enter one prompt per line; each request starts fresh. Type `/exit` or press Ctrl-D to quit.
+`vikram` opens full-screen chat with the Vikram agent. Use `vikram --agent coder` to start with the coding specialist. You can open the app, read help, or switch agents without Ollama. The header shows the agent and its model; narrow terminals show only the agent. The transcript shows streamed text and tool status. The footer shows elapsed time while a turn runs and the model request count when it completes.
+
+| Key | Action |
+| --- | --- |
+| Enter | Send the composer contents. Blank prompts are ignored. |
+| Alt+Enter or F2 | Insert a newline. Use F2 if your terminal does not report Alt+Enter separately. Pasting multiple lines never sends them. |
+| Tab | Move between the composer and transcript. Use the arrow keys or Page Up/Down to scroll; End follows the latest output again. |
+| Esc or Ctrl+C | Stop the current turn. Esc closes an open dialog first. |
+| Ctrl+D | Quit when idle with an empty composer. |
+| Ctrl+Q | Quit from any screen, waiting for an active turn to stop first. |
+| F1 | Open keyboard help. |
+
+Enter `/help`, `/agent`, `/new`, or `/exit` on its own to show help, choose an agent, reset the chat, or quit. Other text goes to the agent. A reset or agent change asks before discarding a nonempty chat. Only successful turns become context for follow-ups. Stopped or failed turns keep their partial output and put the prompt back in the composer so you can edit and resend it. One turn runs at a time. Chats last until you reset, switch agents, or quit. Nothing is saved, and history is not trimmed automatically. Use `/new` if the chat reaches the model's context limit.
+
+Full screen requires both stdin and stdout to be terminals and `TERM` not to be `dumb`. Use `vikram --plain` to force the original line prompt. In that mode, or when full screen is unavailable, each line is an independent request. Type `/exit` or send EOF to quit. `--plain` is not a subcommand option. `run`, `stdio`, `agents`, and `skills` do not enter full screen and keep their existing behavior.
 
 ## Discover and inspect agents
 
