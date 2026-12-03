@@ -112,3 +112,55 @@ Read `status` for each request. A completed reply includes `output`, the entry a
 | A run exceeds 120 seconds | The deadline covers the whole request, including handoffs. When the model server is available, try a short prompt directly against the selected specialist to isolate the slow step. |
 
 To list evaluation cases offline or run a model or harness comparison when the server is available, use the [evaluation guide](../evals/README.md).
+
+## Web console on a server
+
+Use a private server account with Python 3.12 or newer, uv and Ollama. Install the models named in your agent specs on that host. Use `ollama list` to check which models are installed and `vikram agents AGENT_NAME` to inspect an installed agent's configuration.
+
+If you have a [wheel built with the browser client](contributing.md#build-and-package-the-web-console), copy it to the server and run the following commands from the directory containing it. The wheel includes the client, icons and fonts. The server only needs the Python runtime and dependencies to serve them.
+
+```sh
+uv tool install ./vikram-0.1.0-py3-none-any.whl
+vikram web
+```
+
+To run directly from a Git checkout, install Node.js 22.12 or newer and npm on the build host, then run the following commands from the repository root.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+uv run --locked vikram web --port 8765
+```
+
+For remote access, leave the server running and forward its loopback port from your computer.
+
+```sh
+ssh -N -L 8765:127.0.0.1:8765 user@your-server
+```
+
+Open <http://127.0.0.1:8765> on your computer. This is a single-user console. All clients that reach its loopback socket share the same sessions, skills and agent permissions. Use a private account and an SSH tunnel on the server. Closing the browser or tunnel leaves the scheduler running.
+
+For unattended operation on Linux, install the wheel as above or run `./install.sh` from the checkout after building the client. Save the following user service as `~/.config/systemd/user/vikram.service` and adjust the executable path if needed.
+
+```ini
+[Unit]
+Description=Vikram web console
+
+[Service]
+ExecStart=%h/.local/bin/vikram web
+Restart=on-failure
+UMask=0077
+
+[Install]
+WantedBy=default.target
+```
+
+Use `systemctl --user daemon-reload` and `systemctl --user enable --now vikram`. If the user manager normally exits at logout, enable lingering for the service account according to your server policy.
+
+### Sessions, schedules, and usage
+
+- Choose **New session**, name it, and select an installed agent. Each conversation keeps its own history across browser and server restarts. Enter sends a prompt. Shift+Enter adds a line. Select a dot beside the conversation to jump to its prompt. The darker dot marks the current prompt.
+- Open **Schedules** to create, edit, pause, or resume a saved prompt. Choose a new session per occurrence or continue an existing session with the same agent. Once, daily, weekday and weekly schedules use their saved IANA time zone. The table shows the next run in your browser's time zone. A nonexistent spring-forward time is skipped. A duplicated fall-back time runs once.
+- The worker executes one turn at a time. After downtime, an overdue schedule queues once, then advances to its next future occurrence. Failed and interrupted turns stay visible. Only successful turns enter the agent's follow-up history.
+- **Context** shows reported entry-agent tool calls and successful skill file reads. The status bar uses the last successful response's reported input and output tokens and the active Ollama runner's context window. Missing telemetry appears as a dash. Model requests count completed turns' reported requests, including delegation.
+- The default data directory is `~/.local/share/vikram/web`, or `$XDG_DATA_HOME/vikram/web` when set. Override it with `--data-dir`. Stop the service before copying its database for a backup.

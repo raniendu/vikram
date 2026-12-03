@@ -1,6 +1,6 @@
 # Agent runtime and CLI protocol
 
-The line prompt, `run`, `stdio`, and harness evals call `vikram.runtime.run(request)`. This async function is stateless and returns the existing typed reply without observing the event stream. At startup, the catalog binds each agent to the provider and model in its spec. Agent definitions also supply the prompts, model settings and allowed tools. The CLI owns argument parsing, standard streams, and exit codes.
+The line prompt, `run`, default `stdio`, and harness evals call `vikram.runtime.run(request)`. This async function starts each request with an empty history and returns a typed reply. Terminal chat and the web console use `run_turn` to carry successful turns into follow-ups. At startup, the catalog binds each agent to the provider and model in its spec. Agent definitions also supply the prompts, model settings and allowed tools. The CLI owns argument parsing, standard streams, and exit codes.
 
 ## Full-screen chat
 
@@ -72,7 +72,15 @@ Malformed input, unsupported versions and extra fields return `invalid_request`.
 
 - **Execution and permissions.** All CLI entry points use one runtime for inference. The runtime connects to Ollama on the loopback endpoint. Each agent receives the supplied text and its resolved tool permissions. The top-level run has a 120-second deadline and a budget of eight model requests shared with its delegates. Record destination, data access and execution privileges separately if cloud providers or tools are introduced.
 - **Evidence.** A completed reply identifies the entry agent, selected model and observed model request count. The count includes delegated calls. If a specialist later retrieves sources, carry the references through the handoff so a user can inspect the evidence behind a summary.
-- **Interruption and sessions.** Automation remains stateless. Full-screen chat allows one active turn, preserves interrupted output for inspection, and excludes partial turns from subsequent inference.
+- **Interruption and sessions.** The version 1 `stdio` interface processes each request independently. Full-screen chat allows one active turn, preserves interrupted output for inspection, and excludes partial turns from subsequent inference. The web service owns the saved history passed to `stdio --session`.
 - **Automation and evaluation.** Future watchers should advance their baseline only after successful retrieval and a typed outcome. For scheduled scripts, the retrospective proposed reviewing the exact script and pinned dependencies together before offline execution. For model comparisons, keep cases and grading fixed and record incomplete attempts separately. The current deterministic tests check routing and transport.
 
-The source for these decisions is *Vikram Project Learnings*, November 27, 2026. Saved sessions, scheduling and a web interface are future work. The harness evaluations exercise the CLI runtime, and the model evaluations use direct requests to isolate model behavior. [Evaluation guide](../evals/README.md)
+The source for these decisions is *Vikram Project Learnings*, November 27, 2026. The web console now adds persisted sessions and scheduling through an opt-in CLI transport. The harness evaluations exercise the CLI runtime, and the model evaluations use direct requests to isolate model behavior. [Evaluation guide](../evals/README.md)
+
+## Web console
+
+The same loopback service serves the compiled React client, JSON API, and single-worker queue. SQLite stores schedules, user-visible turns, and the private Pydantic AI message history for each session. Each scheduled occurrence and its next due time commit in one transaction. Prompt submission accepts a per-session idempotency key.
+
+The worker starts the current Python interpreter with the fixed arguments `-m vikram.cli stdio --session`. It sends a JSON request through a private pipe, using the history read from that session's database row. The child calls the terminal UI's `run_turn` executor. Only successful replies replace model history. The browser receives transcript text and observed metadata. A process lock enforces one scheduler per data directory. A restart recovers queued work and marks interrupted runs as failed.
+
+The default `stdio` command still uses its original stateless version 1 contract. The agents and skills views read the same catalog functions used by the corresponding CLI commands.

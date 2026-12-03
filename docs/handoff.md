@@ -1,6 +1,6 @@
 # Project handoff
 
-**Snapshot, 2026-11-29.** The working checkout contains a CLI with two cooperating agents, a versioned subprocess interface, and two evaluation suites. At handoff, the scaffold and guides are local changes on `main` above `98cc93d` (`Initialize uv Python package`). If you resume from a fresh clone, check that it includes these files before starting work.
+**Snapshot, 2026-12-03.** Vikram now has two interactive clients. Terminal chat holds one conversation in memory. The web console runs the CLI on a server and persists named conversations and scheduled prompts in SQLite.
 
 ## Resume here
 
@@ -20,13 +20,12 @@ With the bundled specs, expect `vikram` to list `coder` as its delegate. Vikram 
 | --- | --- |
 | Agent team | Every top-level TOML file in the selected spec directory is discovered at startup. A spec supplies its prompt, provider, model, generation settings and tool grants. A missing provider or model anywhere stops startup with the spec path and missing fields. The catalog is cached for the life of the process. [Catalog](../src/vikram/agents/__init__.py) · [Bundled specs](../src/vikram/agents/specs/) |
 | Execution | Vikram can use the Harness `delegate_task` tool. Both bundled agents can read skills and their references. The coder cannot delegate or run commands. Direct calls and handoffs use the selected agent's own model binding. A request and all its handoffs share a 120-second deadline and an eight-model-request budget. [Runtime](../src/vikram/runtime.py) · [Provider factory](../src/vikram/providers.py) |
-| Interfaces | The CLI lists and inspects agents, runs one prompt, or serves ordered JSON lines over private pipes. Every request starts with an empty history. A future web backend can launch `vikram stdio` and reuse that contract. [CLI](../src/vikram/cli.py) · [Protocol](architecture.md#private-json-lines) |
+| Terminal and automation | The CLI lists and inspects agents, runs one prompt, opens a full-screen chat, and serves ordered JSON lines over private pipes. Each ordinary `stdio` request starts with an empty history. [CLI](../src/vikram/cli.py) · [Protocol](architecture.md#private-json-lines) |
+| Web console | `vikram web` serves one user's workspace on loopback. A worker sends interactive and scheduled prompts through `vikram stdio --session`. Each conversation belongs to one agent and keeps its own successful turn history. [Architecture](architecture.md#web-console) · [Server setup](user-guide.md#web-console-on-a-server) |
 | Evaluations | The harness suite fixes the provider/model across candidates and their reachable delegates and grades observed tool returns. The model suite varies Ollama tags against the same direct prompts, settings, and grader. Each suite ships with two starter cases. [Eval commands, cases and reports](../evals/README.md) |
 
-The current scope ends at the CLI and local Ollama. Web and desktop apps, persisted conversations, and cloud providers are outside this scaffold. The architecture notes capture the retrospective's guidance for future work, including session ownership and evidence from delegates. [Design decisions](architecture.md#decisions-from-the-vikram-project-retrospective)
+## Verify a checkout
 
-## Verification and open work
-
-- **Verified offline on 2026-11-29.** All 11 CLI and catalog tests and all 3 evaluation tests passed with in-process models. The bundled agents listed correctly, inspection showed Vikram's then-current route to the planner, both eval suites listed their cases, and `stdio` returned `invalid_request` for a request missing its prompt. [Test commands and fixtures](contributing.md#validate-a-change)
-- **Live inference remains unverified.** Earlier live attempts timed out. The owner was running a local benchmark at handoff and requested that Ollama be left alone. The offline results establish harness behavior with a test model. They do not establish local model availability, latency, or live tool-call behavior.
-- **When live checks resume**, start with the direct coder command in the user guide, then try the coordinator handoff. To grade the routing under a common model, use matching eval specs and inspect the `explicit-coder-handoff` case. It grades the tool return and target. [Live CLI examples](user-guide.md#get-a-live-reply) · [Harness evaluation](../evals/README.md#run-a-harness-comparison)
+- Run the Python unit and evaluation suites for changes to the runtime, CLI protocol or scheduler. These use temporary data and in-process models. [Commands and fixtures](contributing.md#validate-a-change)
+- Build the browser bundle before creating release artifacts. Launch the installed wheel with `vikram web` and open a named session to check the packaged UI. [Build instructions](contributing.md#build-and-package-the-web-console)
+- The console was exercised locally with Ollama, including a scheduled follow-up in a saved session. To repeat this on another host, create a session, send a prompt, then schedule a one-time follow-up targeting that session. Keep the service running and reopen the conversation after the due time. [Sessions and schedules](user-guide.md#sessions-schedules-and-usage)

@@ -1,10 +1,11 @@
 # Vikram
 
-Vikram is the default agent in a CLI built with Pydantic AI and Pydantic AI Harness. It answers requests and can delegate coding work to the `coder` specialist. The full-screen terminal chat keeps successful turns in memory for follow-ups. A new invocation starts a fresh chat.
+Vikram is the default agent in a CLI built with Pydantic AI and Pydantic AI Harness. It answers requests and can delegate coding work to the `coder` specialist. Use the terminal for an in-memory chat or the web console for saved conversations and scheduled prompts.
 
 | To… | Start here |
 | --- | --- |
 | Install the CLI, send a request, or fix a startup error | [User guide](docs/user-guide.md) |
+| Run the web console on a server and connect from a browser | [Server setup and SSH access](docs/user-guide.md#web-console-on-a-server) |
 | Add an agent or tool, change the runtime, and run the tests | [Contribution guide](docs/contributing.md) |
 | Pick up development from the latest verified state | [Project handoff](docs/handoff.md) |
 
@@ -24,11 +25,23 @@ vikram --agent coder  # Go directly to the coding specialist
 vikram --plain        # Use the original stateless line prompt
 ```
 
-Press Enter to send, Alt+Enter or F2 for a newline, and Esc or Ctrl+C to stop a turn. Use `/agent` to switch agents, `/new` to clear the chat, `/help` to see the keys, or Ctrl+Q to quit. Chats are not saved. Full screen requires terminal stdin and stdout and `TERM` other than `dumb`; otherwise Vikram uses the line prompt automatically.
+Press Enter to send, Alt+Enter or F2 for a newline, and Esc or Ctrl+C to stop a turn. Use `/agent` to switch agents, `/new` to clear the chat, `/help` to see the keys, or Ctrl+Q to quit. Terminal chat history lasts for the current session. Vikram opens full screen when stdin and stdout are terminals and `TERM` differs from `dumb`. In other environments it uses the line prompt.
 
 You can open the chat and switch agents without Ollama. For live replies, start Ollama locally and install the configured models: Vikram uses `gemma4:26b-a4b-it-qat` and `coder` uses `north-mini-code-1.0:q4_K_M`. The Ollama provider connects to `127.0.0.1:11434`.
 
 Use `vikram agents` to list available agents or `vikram agents NAME` to inspect one without starting Ollama. To send one prompt without an interactive loop, use `vikram run "Plan a picnic for four."`.
+
+## Run the web console
+
+From the checkout, build the browser client with npm and Node.js 22.12 or newer, then start the combined web server and scheduler.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+uv run --locked vikram web
+```
+
+Open <http://127.0.0.1:8765>. Start a named conversation with any installed agent or schedule a prompt for later. The server keeps history and schedules in SQLite. For remote access, use the [server setup and SSH tunnel](docs/user-guide.md#web-console-on-a-server).
 
 ## Use skills
 
@@ -60,7 +73,7 @@ To use a separate directory with an installed CLI, copy the bundled specs into i
 
 ## Use the CLI from another process
 
-`vikram stdio` accepts one UTF-8 JSON request per input line and writes one JSON reply per output line. A future web backend can start this command and use private pipes. A terminal can exercise the same interface.
+`vikram stdio` accepts one UTF-8 JSON request per input line and writes one JSON reply per output line. A web backend can start this command and use private pipes. The bundled console uses the history-aware session mode. A terminal can exercise the same interface.
 
 ```sh
 printf '%s\n' '{"version":"1","prompt":"Help me plan a picnic."}' | vikram stdio
@@ -79,11 +92,10 @@ uv run --locked --group evals python -m unittest evals.test_suites -v
 
 See the [evaluation guide](evals/README.md) for comparison commands and the report format.
 
-## Check the scaffold
+## Run the tests
 
-The tests exercise a complete coder handoff and the CLI protocol with in-process models. They run offline after dependency installation.
+The Python tests cover the agent runtime, CLI, terminal chat and web service. They run offline after dependency installation. The contributor guide also covers the client tests and how to build a wheel containing the UI. [Contributor guide](docs/contributing.md#build-and-package-the-web-console)
 
 ```sh
 uv run --locked python -m unittest discover -s tests -v
-uv build
 ```

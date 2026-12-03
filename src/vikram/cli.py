@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sys
+from pathlib import Path
 from typing import Annotated
 
 import pydantic_ai
@@ -161,8 +162,18 @@ def run_prompt(
 
 
 @app.command(help="Read versioned JSON lines from stdin.")
-def stdio() -> None:
+def stdio(
+    session: Annotated[
+        bool,
+        typer.Option("--session", help="Use the private history-aware web transport."),
+    ] = False,
+) -> None:
     _load_catalog()
+    if session:
+        from .web.turn import serve_stdio
+
+        serve_stdio()
+        return
     with asyncio.Runner() as runner:
         for line in sys.stdin.buffer:
             try:
@@ -173,3 +184,23 @@ def stdio() -> None:
                 reply = runner.run(run(request))
             sys.stdout.buffer.write(reply.model_dump_json().encode("utf-8") + b"\n")
             sys.stdout.buffer.flush()
+
+
+@app.command(help="Start the single-user web console on loopback.")
+def web(
+    port: Annotated[int, typer.Option(min=1, max=65535)] = 8765,
+    data_dir: Annotated[
+        Path | None, typer.Option(help="Directory for sessions and schedules.")
+    ] = None,
+) -> None:
+    from .web.server import serve
+
+    _load_catalog()
+    try:
+        serve(port, data_dir)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+
+if __name__ == "__main__":
+    app()
